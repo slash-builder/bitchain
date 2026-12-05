@@ -23,8 +23,78 @@ use crate::context::Context;
 use crate::error::{BitchainError, Result};
 use crate::fragment::{ChunkingProfile, RootType};
 use serde::{Deserialize, Serialize};
+use std::path::{Component, Path, PathBuf};
 
 pub const FORMAT_VERSION: u32 = 2;
+
+/// Validate a manifest entry's relative path and return a normalized relative
+/// [`PathBuf`] guaranteed to consist solely of safe [`Component::Normal`]
+/// segments.
+///
+/// Manifests are portable POSIX-style relative paths (see `pack.rs`), so this
+/// rejects:
+/// - empty paths, NUL bytes, and backslashes (`\`)
+/// - leading/trailing `/` or empty segments (`//`)
+/// - `.` or `..` segments, root/prefix components, and Windows drive-letter
+///   prefixes (e.g. `C:foo`) on all platforms
+pub fn validate_entry_path(raw: &str) -> Result<PathBuf> {
+    if raw.is_empty() {
+        return Err(BitchainError::CorruptManifest(
+            "manifest entry path must not be empty".into(),
+        ));
+    }
+    if raw.contains('\0') {
+        return Err(BitchainError::CorruptManifest(format!(
+            "manifest entry path contains NUL byte: {raw:?}"
+        )));
+    }
+    if raw.contains('\\') {
+        return Err(BitchainError::CorruptManifest(format!(
+            "manifest entry path must use '/' separators (found backslash): {raw:?}"
+        )));
+    }
+    if raw.starts_with('/') || raw.ends_with('/') {
+        return Err(BitchainError::CorruptManifest(format!(
+            "manifest entry path must be relative with no leading/trailing '/': {raw:?}"
+        )));
+    }
+
+    let mut rel = PathBuf::new();
+    for (idx, seg) in raw.split('/').enumerate() {
+        if seg.is_empty() || seg == "." || seg == ".." {
+            return Err(BitchainError::CorruptManifest(format!(
+                "manifest entry path contains invalid segment {seg:?}: {raw:?}"
+            )));
+        }
+        // Reject Windows drive-letter prefixes (e.g. `C:foo`, `c:`) on all platforms.
+        let bytes = seg.as_bytes();
+        if idx == 0 && bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+            return Err(BitchainError::CorruptManifest(format!(
+                "manifest entry path contains drive prefix: {raw:?}"
+            )));
+        }
+        rel.push(seg);
+    }
+
+    // Belt-and-suspenders check via platform Path component parsing.
+    let mut normal_count = 0usize;
+    for comp in Path::new(raw).components() {
+        match comp {
+            Component::Normal(_) => normal_count += 1,
+            _ => {
+                return Err(BitchainError::CorruptManifest(format!(
+                    "manifest entry path contains non-normal path component: {raw:?}"
+                )));
+            }
+        }
+    }
+    if normal_count == 0 || rel.as_os_str().is_empty() {
+        return Err(BitchainError::CorruptManifest(format!(
+            "manifest entry path resolves to empty path: {raw:?}"
+        )));
+    }
+    Ok(rel)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Manifest {
@@ -75,6 +145,9 @@ impl Manifest {
                 manifest.format_version
             )));
         }
+        for entry in &manifest.entries {
+            validate_entry_path(&entry.path)?;
+        }
         Ok(manifest)
     }
 
@@ -97,6 +170,11 @@ impl ManifestEntry {
 
     pub fn context(&self) -> Result<Context> {
         Context::from_hex(&self.context)
+    }
+
+    /// Validate and return this entry's relative path as a safe [`PathBuf`].
+    pub fn validated_path(&self) -> Result<PathBuf> {
+        validate_entry_path(&self.path)
     }
 }
 
@@ -188,5 +266,65 @@ mod tests {
             hash_a, hash_b,
             "content hash must survive a JSON round-trip"
         );
+    }
+
+    #[test]
+    fn validate_entry_path_accepts_safe_relative_paths() {
+        assert_eq!(
+            validate_entry_path("hello.txt").unwrap(),
+            PathBuf::from("hello.txt")
+        );
+        assert_eq!(
+            validate_entry_path("a/b/c.bin").unwrap(),
+            PathBuf::from("a").join("b").join("c.bin")
+        );
+        assert_eq!(
+            validate_entry_path("logs/2026-12-04T12:00:00.log").unwrap(),
+            PathBuf::from("logs").join("2026-12-04T12:00:00.log")
+        );
+    }
+
+    #[test]
+    fn validate_entry_path_rejects_traversal_and_unsafe_paths() {
+        let bad = [
+            "",
+            ".",
+            "..",
+            "../outside.txt",
+            "a/../../outside.txt",
+            "a/./b.txt",
+            "./a.txt",
+            "/etc/passwd",
+            "dir/",
+            "a//b.txt",
+            "a\\b.txt",
+            "..\\outside.txt",
+            "C:evil.txt",
+            "c:/windows/system32",
+            "foo\0bar.txt",
+        ];
+        for p in bad {
+            assert!(
+                validate_entry_path(p).is_err(),
+                "expected validate_entry_path({p:?}) to fail"
+            );
+        }
+    }
+
+    #[test]
+    fn from_json_rejects_traversal_entry_paths() {
+        let partition_id = PartitionId::derive("traversal-parse-test");
+        let mut manifest = Manifest::new(partition_id);
+        manifest.entries.push(ManifestEntry {
+            path: "../escape.txt".into(),
+            context: Context::ANONYMOUS.to_hex(),
+            root_hash: Hash::of(b"x").to_hex(),
+            root_type: RootType::Leaf,
+            depth: 0,
+            uncompressed_len: 1,
+            chunking_profile: ChunkingProfile::default(),
+        });
+        let json = manifest.to_json_pretty().unwrap();
+        assert!(Manifest::from_json(&json).is_err());
     }
 }

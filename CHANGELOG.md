@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1](https://github.com/slash-builder/bitchain/compare/v0.2.0...v0.2.1) - 2026-12-05
+
+### Fixed
+
+- *(unpack)* validate manifest entry paths, symlinks, and manifest hash ([#17](https://github.com/slash-builder/bitchain/pull/17))
+- *(deps)* update aws-smithy-json to 0.62.7 and raise the MSRV to 1.94 ([#7](https://github.com/slash-builder/bitchain/pull/7))
+- *(deps)* update url to 2.5.9 (RUSTSEC-2026-0592) ([#6](https://github.com/slash-builder/bitchain/pull/6))
+
+### Other
+
+- *(deps)* Bump blake3 from 1.8.7 to 1.8.9 ([#13](https://github.com/slash-builder/bitchain/pull/13))
+- *(deps)* Bump walkdir from 2.5.0 to 2.5.1 ([#11](https://github.com/slash-builder/bitchain/pull/11))
+- *(deps)* Bump clap from 4.6.8 to 4.6.10 ([#14](https://github.com/slash-builder/bitchain/pull/14))
+- *(deps)* Bump slashbuilder-storage-kit from 0.2.0 to 0.2.1 ([#15](https://github.com/slash-builder/bitchain/pull/15))
+- *(deps)* bump pin-project-lite off the yanked 0.2.17 ([#16](https://github.com/slash-builder/bitchain/pull/16))
+- *(deps)* Bump thiserror from 1.0.69 to 2.0.21 ([#2](https://github.com/slash-builder/bitchain/pull/2))
+
 ## [0.2.0]
 
 First release on crates.io, as `slashbuilder-bitchain`. The installed binary and the library are both still named

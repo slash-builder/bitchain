@@ -32,7 +32,7 @@ path = "src/main.rs"
 [dependencies]
 # The v2 storage engine (addressing, fragmentation, packfile store) lives in storage-kit; this crate is the CLI
 # and manifest protocol layer over it. The library is imported as `storage_kit`.
-slashbuilder-storage-kit = "0.2"
+slashbuilder-storage-kit = "0.4"
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
